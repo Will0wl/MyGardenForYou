@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Mi Corazon Siempre Sera Tu Jardin</title>
+<meta name="claude:search" content="Jardín animado dibujado con caracteres ASCII donde crece un tulipán nuevo por cada día desde una fecha de inicio. Muestra un título, un contador de días y un mensaje. Fondo oscuro con tulipanes rosados, parecido a un jardín digital o a una pantalla retro de terminal.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#fff5f7;--fg:#4a2a3a;--muted:#9a6b7e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b060d;--fg:#ffe3ec;--muted:#c79ab0}}
+:root[data-theme="dark"]{--bg:#0b060d;--fg:#ffe3ec;--muted:#c79ab0}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,"Times New Roman",serif;min-height:100vh;display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;padding:16px;box-sizing:border-box;text-align:center}
+h1{font-weight:normal;font-size:clamp(1.3rem,4vw,2rem);margin:0 0 12px}
+canvas{display:block;width:100%;max-width:1000px;height:auto;background:#000;border-radius:8px}
+p{margin:12px 0 0;color:var(--muted)}
+#count{font-size:1.1rem;color:var(--fg)}
+</style>
+</head>
+<body>
+<h1 id="title"></h1>
+<canvas id="c" width="1120" height="700"></canvas>
+<p id="count"></p>
+<p id="msg"></p>
+<noscript><p>Activa JavaScript para ver el jardín.</p></noscript>
+
+<script>
+// ====== PERSONALIZA AQUÍ ======
+var START = [2027, 1, 1]; // [año, mes, día] en que empieza el jardín
+var TITLE = 'El Amor no Necesita Ser Correspondido Para ser Hermoso';
+var MESSAGE = 'Te amo mas que ayer, pero menos que manaña. Siempre que veas esto entenderas que es verdad';
+// ==============================
+
+var VW = 400, VH = 250, COLS = 140, ROWS = 50, CW = 8, CH = 14;
+var RAMP = ' .:ilCTGO#@';
+var FONT = 'bold 13px "Courier New", Courier, monospace';
+
+// Compatibilidad: reloj y requestAnimationFrame
+function nowMs() {
+  return (window.performance && performance.now) ? performance.now() : Date.now();
+}
+function raf(cb) {
+  var f = window.requestAnimationFrame || window.webkitRequestAnimationFrame ||
+          window.mozRequestAnimationFrame || null;
+  if (f) return f.call(window, cb);
+  return setTimeout(function () { cb(nowMs()); }, 42);
+}
+// Compatibilidad: Math.imul
+var imul = Math.imul || function (a, b) {
+  var ah = (a >>> 16) & 0xffff, al = a & 0xffff;
+  var bh = (b >>> 16) & 0xffff, bl = b & 0xffff;
+  return ((al * bl) + (((ah * bl + al * bh) << 16) >>> 0) | 0);
+};
+
+document.getElementById('title').textContent = TITLE;
+document.getElementById('msg').textContent = MESSAGE;
+
+var cv = document.getElementById('c'), ctx = cv.getContext ? cv.getContext('2d') : null;
+var sc = document.createElement('canvas');
+sc.width = 280;
+sc.height = 100;
+var sg = sc.getContext('2d');
+
+var sm = document.createElement('canvas');
+sm.width = COLS;
+sm.height = ROWS;
+var mg = sm.getContext('2d', { willReadFrequently: true });
+
+function initText() {
+  ctx.font = FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+}
+
+// ====== CÁLCULO DE DÍAS ======
+function daysCount() {
+  var s = new Date(START[0], START[1] - 1, START[2]);
+  var n = new Date();
+  n = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  var diff = Math.round((n - s) / 86400000);
+  if (diff < 0) return diff;   // antes del inicio: días negativos
+  return diff + 1;             // el día de inicio cuenta como Día 1
+}
+
+function rng(seed) {
+  return function () {
+    seed |= 0;
+    seed = seed + 0x6D2B79F5 | 0;
+    var t = imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// Paletas: [claro, medio, oscuro]
+var PAL = [
+  ['#ffc2d9', '#f0558f', '#8c1d4d'],
+  ['#ffb0c0', '#e63a5e', '#7d1230'],
+  ['#ffd0e8', '#d94fc0', '#7a1f6a'],
+  ['#ffe0c8', '#ff8a5c', '#a8431f'],
+  ['#e8d0ff', '#a070e0', '#5a2a9a'],
+  ['#fff6d0', '#ffcf4a', '#b98200'],
+  ['#ffc2d9', '#f0558f', '#8c1d4d'],
+  ['#ffd8e4', '#f27aa6', '#9a2a5a']
+];
+
+function makeTulip(i) {
+  var r = rng(1000 + i * 77);
+  var u = (r() * 2 - 1) * 0.9;
+  var v = 0.15 + r() * 0.7 - Math.abs(u) * 0.25;
+  var pal = PAL[Math.floor(r() * PAL.length)];
+  var open = 0.08 + r() * 0.32;
+  var ph = r() * 6;
+  var sz = 0.85 + r() * 0.3;
+  var l1 = 0.35 + r() * 0.3;
+  var l2 = 0.35 + r() * 0.3;
+
+  if (i === 0) {
+    u = 0; v = 0.62; pal = PAL[0]; open = 0.2; sz = 1.1;
+  }
+  return { u: u, v: v, pal: pal, open: open, ph: ph, sz: sz, l1: l1, l2: l2 };
+}
+
+function petal(g, x, y, w, h, rot, P, shade) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(rot);
+
+  var gr = g.createLinearGradient(-w, 0, w, 0);
+  gr.addColorStop(0, P[2]);
+  gr.addColorStop(0.38, shade ? P[1] : P[0]);
+  gr.addColorStop(0.72, P[1]);
+  gr.addColorStop(1, P[2]);
+
+  g.fillStyle = gr;
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.bezierCurveTo(-w * 1.1, -h * 0.15, -w, -h * 0.8, 0, -h);
+  g.bezierCurveTo(w, -h * 0.8, w * 1.1, -h * 0.15, 0, 0);
+  g.fill();
+
+  g.strokeStyle = 'rgba(60,0,25,.5)';
+  g.lineWidth = 0.9;
+  g.stroke();
+
+  g.strokeStyle = 'rgba(255,255,255,.28)';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(-w * 0.1, -h * 0.12);
+  g.quadraticCurveTo(-w * 0.25, -h * 0.5, 0, -h * 0.9);
+  g.stroke();
+
+  g.restore();
+}
+
+function head(g, x, y, rot, s, P, open, bl) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(rot);
+
+  var k = 0.35 + 0.65 * bl;
+  var o = open * bl;
+
+  petal(g, -0.12 * s, 0, 0.5 * s * k, 1.3 * s * k, -0.05 - o * 1.5, P, true);
+  petal(g, 0.12 * s, 0, 0.5 * s * k, 1.3 * s * k, 0.05 + o * 1.5, P, true);
+  petal(g, 0, 0, 0.55 * s * k, 1.5 * s * k, 0, P, false);
+  petal(g, -0.22 * s, 0.02 * s, 0.5 * s * k, 1.2 * s * k, 0.18 - o * 1.2, P, false);
+  petal(g, 0.22 * s, 0.02 * s, 0.5 * s * k, 1.2 * s * k, -0.18 + o * 1.2, P, false);
+
+  g.restore();
+}
+
+function leaf(g, x, y, side, L, w) {
+  g.save();
+  g.translate(x, y);
+
+  var gr = g.createLinearGradient(0, 0, side * L * 0.4, -L);
+  gr.addColorStop(0, '#1d6b34');
+  gr.addColorStop(1, '#6fd488');
+
+  g.fillStyle = gr;
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.quadraticCurveTo(side * L * 0.55, -L * 0.35, side * L * 0.3, -L);
+  g.quadraticCurveTo(side * (L * 0.1 + w), -L * 0.5, 0, 0);
+  g.fill();
+
+  g.strokeStyle = 'rgba(0,40,10,.5)';
+  g.lineWidth = 0.8;
+  g.stroke();
+  g.restore();
+}
+
+function drawTulip(g, tp, t, grow, n) {
+  var s = 20 * Math.max(0.4, Math.min(1, 1.1 - n * 0.02)) * tp.sz;
+  var e = grow * grow * (3 - 2 * grow);
+
+  var R = { x: 200 + tp.u * 45, y: 262 };
+  var H = {
+    x: 200 + tp.u * 135 + Math.sin(t / 1300 + tp.ph) * 3,
+    y: 215 - tp.v * 170
+  };
+
+  var hx = R.x + (H.x - R.x) * e;
+  var hy = R.y + (H.y - R.y) * e;
+  var len = R.y - hy;
+
+  var cx = R.x + (hx - R.x) * 0.05;
+  var cy = R.y - len * 0.5;
+
+  var lx = R.x + (hx - R.x) * 0.1;
+  var ly = R.y - len * 0.1;
+
+  leaf(g, lx, ly, -1, len * tp.l1, s * 0.12);
+  leaf(g, lx, ly, 1, len * tp.l2, s * 0.12);
+
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(R.x, R.y);
+  g.quadraticCurveTo(cx, cy, hx, hy);
+  g.strokeStyle = '#2c8f48';
+  g.lineWidth = s * 0.17;
+  g.stroke();
+
+  g.beginPath();
+  g.moveTo(R.x - 0.7, R.y);
+  g.quadraticCurveTo(cx - 0.7, cy, hx - 0.7, hy);
+  g.strokeStyle = '#8be39b';
+  g.lineWidth = s * 0.05;
+  g.stroke();
+
+  head(g, hx, hy, Math.atan2(hx - cx, cy - hy), s, tp.pal, tp.open, e);
+}
+
+// ====== VARIABLES DE ANIMACIÓN ======
+var n = 1;
+var tulips = [];
+var t0 = nowMs();
+var last = 0;
+var parts = [];
+var colorCache = {};
+
+var pr = rng(42);
+for (var p = 0; p < 40; p++) {
+  parts.push({ x: pr() * VW, y: pr() * VH, sp: 0.004 + pr() * 0.012, ph: pr() * 6 });
+}
+
+// ====== CONTADOR Y GENERACIÓN DE TULIPANES ======
+function setCount(v) {
+  n = v;
+  tulips = [];
+
+  for (var i = 0; i < Math.max(0, n); i++) {
+    var tp = makeTulip(i);
+    tp.i = i;
+    tulips.push(tp);
+  }
+  tulips.sort(function (a, b) { return b.v - a.v; });
+
+  var el = document.getElementById('count');
+  if (n < 0) {
+    var rem = Math.abs(n);
+    el.textContent = (rem === 1 ? 'Falta 1 día' : 'Faltan ' + rem + ' días') +
+      ' para que puedas ver el progreso de tu jardín';
+  } else {
+    el.textContent = n === 1 ? 'Día 1 · 1 tulipán' : 'Día ' + n + ' · ' + n + ' tulipanes';
+  }
+}
+
+setCount(daysCount());
+
+// Color cuantizado y cacheado (evita crear miles de strings por cuadro)
+function colorFor(r, g, b) {
+  var R = Math.min(255, (r * 1.3) | 0) >> 3;
+  var G = Math.min(255, (g * 1.3) | 0) >> 3;
+  var B = Math.min(255, (b * 1.3) | 0) >> 3;
+  var key = (R << 10) | (G << 5) | B;
+  var c = colorCache[key];
+  if (!c) {
+    c = colorCache[key] = 'rgb(' + (R << 3) + ',' + (G << 3) + ',' + (B << 3) + ')';
+  }
+  return c;
+}
+
+function draw(now) {
+  sg.setTransform(1, 0, 0, 1, 0, 0);
+  sg.fillStyle = '#000';
+  sg.fillRect(0, 0, 280, 100);
+  sg.setTransform(0.7, 0, 0, 0.4, 0, 0);
+
+  var bloom = Math.min(1, (now - t0) / 5000);
+
+  for (var i = 0; i < tulips.length; i++) {
+    var tp = tulips[i];
+    drawTulip(sg, tp, now, tp.i === n - 1 ? bloom : 1, n);
+  }
+
+  for (var k = 0; k < parts.length; k++) {
+    var q = parts[k];
+    var y = ((q.y - now * q.sp) % VH + VH) % VH;
+    var a = 0.5 + 0.5 * Math.sin(now / 400 + q.ph);
+    sg.fillStyle = 'rgba(255,225,240,' + (0.25 + 0.6 * a) + ')';
+    sg.beginPath();
+    sg.arc(q.x, y, 1.6, 0, 6.3);
+    sg.fill();
+  }
+
+  // Reducir a una cuadrícula pequeña
+  mg.setTransform(1, 0, 0, 1, 0, 0);
+  mg.drawImage(sc, 0, 0, COLS, ROWS);
+  var d = mg.getImageData(0, 0, COLS, ROWS).data;
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  initText();
+
+  for (var y2 = 0; y2 < ROWS; y2++) {
+    for (var x2 = 0; x2 < COLS; x2++) {
+      var j = (y2 * COLS + x2) * 4;
+      var r = d[j], g2 = d[j + 1], b = d[j + 2];
+      var l = (0.3 * r + 0.59 * g2 + 0.11 * b) / 255;
+      if (l < 0.05) continue;
+
+      var idx = Math.min(10, Math.floor(Math.pow(l, 0.65) * 11));
+      if (!idx) continue;
+
+      ctx.fillStyle = colorFor(r, g2, b);
+      ctx.fillText(RAMP.charAt(idx), x2 * CW + CW / 2, y2 * CH + CH / 2);
+    }
+  }
+}
+
+// ====== ANIMACIÓN PRINCIPAL ======
+function frame() {
+  raf(frame);
+  var now = nowMs();
+  if (now - last < 42) return;
+  last = now;
+  try {
+    draw(now);
+  } catch (err) {
+    // Un error en un cuadro no detiene la animación
+  }
+}
+
+if (ctx && sg && mg) {
+  raf(frame);
+} else {
+  document.getElementById('msg').textContent =
+    'Tu navegador no soporta canvas. Prueba con Chrome, Safari o Firefox actualizados.';
+}
+
+// ====== ACTUALIZACIÓN AUTOMÁTICA DEL CONTADOR ======
+function refreshCount() {
+  var dd = daysCount();
+  if (dd !== n) {
+    setCount(dd);
+    t0 = nowMs();
+  }
+}
+setInterval(refreshCount, 60000);
+// En móviles los temporizadores se pausan en segundo plano: revisar al volver
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) refreshCount();
+});
+</script>
+</body>
+</html>
